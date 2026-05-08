@@ -1,17 +1,12 @@
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
+use glam::Vec2;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
-
-#[derive(Clone, Copy)]
-struct Vec2 {
-    x: f32,
-    y: f32,
-}
 
 #[derive(Clone, Copy)]
 struct Color {
