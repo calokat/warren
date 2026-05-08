@@ -7,6 +7,40 @@ use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
+#[derive(Clone, Copy)]
+struct Vec2 {
+    x: f32,
+    y: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Color {
+    r: u32,
+    g: u32,
+    b: u32,
+}
+
+#[derive(Clone, Copy)]
+struct AABB {
+    min: Vec2,
+    max: Vec2,
+}
+
+impl AABB {
+    pub fn from_triangle(a: Vec2, b: Vec2, c: Vec2) -> Self {
+        let min_x = a.x.min(b.x.min(c.x));
+        let min_y = a.y.min(b.y.min(c.y));
+
+        let max_x = a.x.max(b.x.max(c.x));
+        let max_y = a.y.max(b.y.max(c.y));
+
+        Self {
+            min: Vec2 { x: min_x, y: min_y },
+            max: Vec2 { x: max_x, y: max_y },
+        }
+    }
+}
+
 fn main() {
     let event_loop = EventLoop::new().unwrap();
     let context = Context::new(event_loop.owned_display_handle()).unwrap();
@@ -30,6 +64,7 @@ enum AppState {
         window: Rc<Window>,
     },
     Running {
+        window: Rc<Window>,
         surface: Surface<OwnedDisplayHandle, Rc<Window>>,
     },
 }
@@ -65,12 +100,15 @@ impl ApplicationHandler for App {
             surface.resize(width, height).unwrap();
         }
 
-        self.state = AppState::Running { surface };
+        self.state = AppState::Running {
+            surface,
+            window: window.clone(),
+        };
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         // Drop the surface.
-        let AppState::Running { surface } = &mut self.state else {
+        let AppState::Running { surface, window: _ } = &mut self.state else {
             unreachable!("got resumed event while not running");
         };
         let window = surface.window().clone();
@@ -83,7 +121,7 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        let AppState::Running { surface } = &mut self.state else {
+        let AppState::Running { surface, window } = &mut self.state else {
             unreachable!("got window event while suspended");
         };
 
@@ -101,20 +139,126 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                // Get the next buffer.
-                let mut buffer = surface.buffer_mut().unwrap();
-                for (_, px) in buffer.iter_mut().enumerate() {
-                    *px = 255 << 16 | 255;
-                }
-                // Render into the buffer.
+                surface.buffer_mut().unwrap().iter_mut().for_each(|u| {
+                    *u = 0;
+                });
+                Self::triangle(
+                    surface,
+                    window,
+                    Vec2 { x: 0.0, y: 70.0 },
+                    Vec2 { x: 800.0, y: 700.0 },
+                    Vec2 { x: 0.0, y: 700.0 },
+                    Color { r: 255, g: 0, b: 0 },
+                );
+                Self::triangle(
+                    surface,
+                    window,
+                    Vec2 { x: 0.0, y: 70.0 },
+                    Vec2 { x: 800.0, y: 700.0 },
+                    Vec2 { x: 700.0, y: 0.0 },
+                    Color { r: 0, g: 255, b: 0 },
+                );
 
                 // Send the buffer to the compositor.
-                buffer.present().unwrap();
+                surface.buffer_mut().unwrap().present().unwrap();
             }
             WindowEvent::CloseRequested => {
                 event_loop.exit();
             }
             _ => {}
         }
+    }
+}
+
+fn signed_triangle_area(a: Vec2, b: Vec2, c: Vec2) -> f32 {
+    return 0.5
+        * ((b.y - a.y) * (b.x + a.x) + (c.y - b.y) * (c.x + b.x) + (a.y - c.y) * (a.x + c.x));
+}
+
+impl App {
+    fn line(
+        surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
+        window: &mut Rc<Window>,
+        begin: Vec2,
+        end: Vec2,
+        color: Color,
+    ) {
+        let steep = (end.x - begin.x).abs() < (end.y - begin.y).abs();
+        let (begin, end) = if steep {
+            (
+                Vec2 {
+                    x: begin.y,
+                    y: begin.x,
+                },
+                Vec2 { x: end.y, y: end.x },
+            )
+        } else {
+            (begin, end)
+        };
+        let (begin, end) = if begin.x < end.x {
+            (begin, end)
+        } else {
+            (end, begin)
+        };
+        let mut drawer = begin;
+        while drawer.x < end.x {
+            let t = (drawer.x - begin.x) / (end.x - begin.x);
+            drawer.y = begin.y + (t * (end.y - begin.y));
+            if steep {
+                Self::put_color(
+                    surface,
+                    window,
+                    Vec2 {
+                        x: drawer.y,
+                        y: drawer.x,
+                    },
+                    color,
+                );
+            } else {
+                Self::put_color(surface, window, drawer, color);
+            }
+            drawer.x += 1.0;
+        }
+    }
+
+    fn triangle(
+        surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
+        window: &mut Rc<Window>,
+        a: Vec2,
+        b: Vec2,
+        c: Vec2,
+        color: Color,
+    ) {
+        let aabb = AABB::from_triangle(a, b, c);
+        let total_area = signed_triangle_area(a, b, c);
+
+        let mut x = aabb.min.x;
+        while x < aabb.max.x {
+            let mut y = aabb.min.y;
+            while y < aabb.max.y {
+                let p = Vec2 { x, y };
+                let alpha = signed_triangle_area(p, b, c) / total_area;
+                let beta = signed_triangle_area(p, c, a) / total_area;
+                let gamma = signed_triangle_area(p, a, b) / total_area;
+                if alpha > 0.0 && beta > 0.0 && gamma > 0.0 {
+                    Self::put_color(surface, window, p, color);
+                }
+                y += 1.0;
+            }
+            x += 1.0;
+        }
+    }
+
+    fn put_color(
+        surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
+        window: &mut Rc<Window>,
+        position: Vec2,
+        color: Color,
+    ) {
+        let mut buffer = surface.buffer_mut().unwrap();
+        let pos_x: usize = unsafe { position.x.round().to_int_unchecked() };
+        let pos_y: usize = unsafe { position.y.round().to_int_unchecked() };
+        let size = window.inner_size();
+        buffer[pos_x + (size.width as usize * pos_y)] = color.r << 16 | color.g << 8 | color.b;
     }
 }
