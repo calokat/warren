@@ -1,12 +1,20 @@
+pub mod scene;
+pub mod triangle;
+
+use std::f32::consts::PI;
 use std::num::NonZeroU32;
+use std::path::Path;
 use std::rc::Rc;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
+
+use crate::scene::Scene;
+use crate::triangle::Triangle;
 
 #[derive(Clone, Copy)]
 struct Color {
@@ -42,6 +50,7 @@ fn main() {
     let mut app = App {
         context,
         state: AppState::Initial,
+        scene: Scene::new(Path::new("assets/knight.glb")),
     };
     event_loop.run_app(&mut app).unwrap();
 }
@@ -50,6 +59,7 @@ fn main() {
 struct App {
     context: Context<OwnedDisplayHandle>,
     state: AppState,
+    scene: Scene,
 }
 
 #[derive(Debug)]
@@ -137,23 +147,28 @@ impl ApplicationHandler for App {
                 surface.buffer_mut().unwrap().iter_mut().for_each(|u| {
                     *u = 0;
                 });
-                Self::triangle(
-                    surface,
-                    window,
-                    Vec2 { x: 0.0, y: 70.0 },
-                    Vec2 { x: 800.0, y: 700.0 },
-                    Vec2 { x: 0.0, y: 700.0 },
-                    Color { r: 255, g: 0, b: 0 },
-                );
-                Self::triangle(
-                    surface,
-                    window,
-                    Vec2 { x: 0.0, y: 70.0 },
-                    Vec2 { x: 800.0, y: 700.0 },
-                    Vec2 { x: 700.0, y: 0.0 },
-                    Color { r: 0, g: 255, b: 0 },
-                );
-
+                let triangles = [
+                    Triangle {
+                        a: Vec3::new(-1.0, 1.0, 1.0),
+                        b: Vec3::new(1.0, 1.0, 1.0),
+                        c: Vec3::new(-1.0, -1.0, 1.0),
+                    },
+                    Triangle {
+                        a: Vec3::new(1.0, 1.0, 1.0),
+                        b: Vec3::new(1.0, -1.0, 1.0),
+                        c: Vec3::new(-1.0, -1.0, 1.0),
+                    },
+                ];
+                for tri in self.scene.triangles().iter() {
+                    let tri = *tri * glam::Mat4::from_translation(Vec3::NEG_Z * 5.0);
+                    let tri = tri.project(glam::Mat4::perspective_rh(
+                        PI / 4.0,
+                        window.inner_size().width as f32 / window.inner_size().height as f32,
+                        0.1,
+                        100.0,
+                    ));
+                    Self::triangle(surface, window, tri, Color { r: 255, g: 0, b: 0 });
+                }
                 // Send the buffer to the compositor.
                 surface.buffer_mut().unwrap().present().unwrap();
             }
@@ -219,11 +234,19 @@ impl App {
     fn triangle(
         surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
         window: &mut Rc<Window>,
-        a: Vec2,
-        b: Vec2,
-        c: Vec2,
+        tri: Triangle,
         color: Color,
     ) {
+        let dims = Vec2 {
+            x: window.inner_size().width as f32,
+            y: window.inner_size().height as f32,
+        };
+        let (a, b, c) = (
+            tri.a.truncate() * dims,
+            tri.b.truncate() * dims,
+            tri.c.truncate() * dims,
+        );
+
         let aabb = AABB::from_triangle(a, b, c);
         let total_area = signed_triangle_area(a, b, c);
 
@@ -254,6 +277,9 @@ impl App {
         let pos_x: usize = unsafe { position.x.round().to_int_unchecked() };
         let pos_y: usize = unsafe { position.y.round().to_int_unchecked() };
         let size = window.inner_size();
+        if (pos_x >= size.width as usize || pos_y >= size.height as usize) {
+            return;
+        }
         buffer[pos_x + (size.width as usize * pos_y)] = color.r << 16 | color.g << 8 | color.b;
     }
 }
