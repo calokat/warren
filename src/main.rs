@@ -144,30 +144,30 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let dims = window.inner_size();
+                let mut depth_buffer: Vec<f32> =
+                    vec![f32::NEG_INFINITY; (dims.width * dims.height) as usize];
+
                 surface.buffer_mut().unwrap().iter_mut().for_each(|u| {
                     *u = 0;
                 });
-                let triangles = [
-                    Triangle {
-                        a: Vec3::new(-1.0, 1.0, 1.0),
-                        b: Vec3::new(1.0, 1.0, 1.0),
-                        c: Vec3::new(-1.0, -1.0, 1.0),
-                    },
-                    Triangle {
-                        a: Vec3::new(1.0, 1.0, 1.0),
-                        b: Vec3::new(1.0, -1.0, 1.0),
-                        c: Vec3::new(-1.0, -1.0, 1.0),
-                    },
-                ];
                 for tri in self.scene.triangles().iter() {
-                    let tri = *tri * glam::Mat4::from_translation(Vec3::NEG_Z * 5.0);
+                    let tri = *tri
+                        * glam::Mat4::from_rotation_z(PI)
+                        * glam::Mat4::from_translation(Vec3::NEG_Z * 5.0);
                     let tri = tri.project(glam::Mat4::perspective_rh(
                         PI / 4.0,
                         window.inner_size().width as f32 / window.inner_size().height as f32,
                         0.1,
                         100.0,
                     ));
-                    Self::triangle(surface, window, tri, Color { r: 255, g: 0, b: 0 });
+                    Self::triangle(
+                        surface,
+                        window,
+                        tri,
+                        Color { r: 255, g: 0, b: 0 },
+                        &mut depth_buffer,
+                    );
                 }
                 // Send the buffer to the compositor.
                 surface.buffer_mut().unwrap().present().unwrap();
@@ -236,20 +236,24 @@ impl App {
         window: &mut Rc<Window>,
         tri: Triangle,
         color: Color,
+        depth_buffer: &mut Vec<f32>,
     ) {
-        let dims = Vec2 {
-            x: window.inner_size().width as f32,
-            y: window.inner_size().height as f32,
+        let dims = window.inner_size();
+        let dims_as_vec = Vec2 {
+            x: dims.width as f32,
+            y: dims.height as f32,
         };
         let (a, b, c) = (
-            tri.a.truncate() * dims,
-            tri.b.truncate() * dims,
-            tri.c.truncate() * dims,
+            tri.a.truncate() * dims_as_vec,
+            tri.b.truncate() * dims_as_vec,
+            tri.c.truncate() * dims_as_vec,
         );
 
         let aabb = AABB::from_triangle(a, b, c);
         let total_area = signed_triangle_area(a, b, c);
-
+        Self::line(surface, window, a, b, color);
+        Self::line(surface, window, b, c, color);
+        Self::line(surface, window, c, a, color);
         let mut x = aabb.min.x;
         while x < aabb.max.x {
             let mut y = aabb.min.y;
@@ -259,7 +263,14 @@ impl App {
                 let beta = signed_triangle_area(p, c, a) / total_area;
                 let gamma = signed_triangle_area(p, a, b) / total_area;
                 if alpha > 0.0 && beta > 0.0 && gamma > 0.0 {
-                    Self::put_color(surface, window, p, color);
+                    let depth = alpha * tri.a.z + beta * tri.b.z + gamma * tri.c.z;
+                    let x_u: usize = unsafe { x.round().to_int_unchecked() };
+                    let y_u: usize = unsafe { y.round().to_int_unchecked() };
+                    if depth > depth_buffer[x_u + (dims.width as usize * y_u)] {
+                        depth_buffer[x_u + (dims.width as usize * y_u)] = depth;
+                        Self::put_color(surface, window, p, color);
+                    } else {
+                    }
                 }
                 y += 1.0;
             }
@@ -277,7 +288,7 @@ impl App {
         let pos_x: usize = unsafe { position.x.round().to_int_unchecked() };
         let pos_y: usize = unsafe { position.y.round().to_int_unchecked() };
         let size = window.inner_size();
-        if (pos_x >= size.width as usize || pos_y >= size.height as usize) {
+        if pos_x >= size.width as usize || pos_y >= size.height as usize {
             return;
         }
         buffer[pos_x + (size.width as usize * pos_y)] = color.r << 16 | color.g << 8 | color.b;
