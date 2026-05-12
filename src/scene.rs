@@ -39,37 +39,6 @@ impl Scene {
                         c: Vec3::from_array(positions[chunk[2] as usize]),
                     });
                 });
-                // let reader = prim.reader(|buffer| Some(&self.buffers[buffer.index()]));
-                // if let Some(idx) = reader.read_indices() {
-                //     idx.into_u32();
-                // }
-                // while let (
-                //     Some(a),
-                //     Some(_),
-                //     Some(_),
-                //     Some(b),
-                //     Some(_),
-                //     Some(_),
-                //     Some(c),
-                //     Some(_),
-                //     Some(_),
-                // ) = (
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                //     iter.next(),
-                // ) {
-                //     triangles.push(Triangle {
-                //         a: Vec3::from_array(a),
-                //         b: Vec3::from_array(b),
-                //         c: Vec3::from_array(c),
-                //     });
-                // }
             }
         }
         return triangles;
