@@ -6,9 +6,10 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::rc::Rc;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
@@ -151,16 +152,17 @@ impl ApplicationHandler for App {
                 surface.buffer_mut().unwrap().iter_mut().for_each(|u| {
                     *u = 0;
                 });
+                let proj = Mat4::perspective_rh(
+                    PI / 4.0,
+                    dims.width as f32 / dims.height as f32,
+                    1.0,
+                    25.0,
+                );
                 for tri in self.scene.triangles().iter() {
                     let tri = *tri
-                        * glam::Mat4::from_rotation_z(PI)
-                        * glam::Mat4::from_translation(Vec3::NEG_Z * 5.0);
-                    let tri = tri.project(glam::Mat4::perspective_rh(
-                        PI / 4.0,
-                        window.inner_size().width as f32 / window.inner_size().height as f32,
-                        0.1,
-                        100.0,
-                    ));
+                        * Mat4::from_rotation_x(PI / 4.0)
+                        * glam::Mat4::from_translation(Vec3::new(0.0, -1.0, -2.0));
+                    let tri = tri.project(proj);
                     Self::triangle(
                         surface,
                         window,
@@ -185,52 +187,14 @@ fn signed_triangle_area(a: Vec2, b: Vec2, c: Vec2) -> f32 {
         * ((b.y - a.y) * (b.x + a.x) + (c.y - b.y) * (c.x + b.x) + (a.y - c.y) * (a.x + c.x));
 }
 
-impl App {
-    fn line(
-        surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
-        window: &mut Rc<Window>,
-        begin: Vec2,
-        end: Vec2,
-        color: Color,
-    ) {
-        let steep = (end.x - begin.x).abs() < (end.y - begin.y).abs();
-        let (begin, end) = if steep {
-            (
-                Vec2 {
-                    x: begin.y,
-                    y: begin.x,
-                },
-                Vec2 { x: end.y, y: end.x },
-            )
-        } else {
-            (begin, end)
-        };
-        let (begin, end) = if begin.x < end.x {
-            (begin, end)
-        } else {
-            (end, begin)
-        };
-        let mut drawer = begin;
-        while drawer.x < end.x {
-            let t = (drawer.x - begin.x) / (end.x - begin.x);
-            drawer.y = begin.y + (t * (end.y - begin.y));
-            if steep {
-                Self::put_color(
-                    surface,
-                    window,
-                    Vec2 {
-                        x: drawer.y,
-                        y: drawer.x,
-                    },
-                    color,
-                );
-            } else {
-                Self::put_color(surface, window, drawer, color);
-            }
-            drawer.x += 1.0;
-        }
-    }
+fn ndc_to_physical(p: &Vec3, dims: PhysicalSize<u32>) -> Vec2 {
+    Vec2::new(
+        (p.x + 1.0) * 0.5 * dims.width as f32,
+        (1.0 - p.y) * 0.5 * dims.height as f32,
+    )
+}
 
+impl App {
     fn triangle(
         surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
         window: &mut Rc<Window>,
@@ -239,21 +203,14 @@ impl App {
         depth_buffer: &mut Vec<f32>,
     ) {
         let dims = window.inner_size();
-        let dims_as_vec = Vec2 {
-            x: dims.width as f32,
-            y: dims.height as f32,
-        };
         let (a, b, c) = (
-            tri.a.truncate() * dims_as_vec,
-            tri.b.truncate() * dims_as_vec,
-            tri.c.truncate() * dims_as_vec,
+            ndc_to_physical(&tri.a, dims),
+            ndc_to_physical(&tri.b, dims),
+            ndc_to_physical(&tri.c, dims),
         );
 
         let aabb = AABB::from_triangle(a, b, c);
         let total_area = signed_triangle_area(a, b, c);
-        Self::line(surface, window, a, b, color);
-        Self::line(surface, window, b, c, color);
-        Self::line(surface, window, c, a, color);
         let mut x = aabb.min.x;
         while x < aabb.max.x {
             let mut y = aabb.min.y;
@@ -266,10 +223,25 @@ impl App {
                     let depth = alpha * tri.a.z + beta * tri.b.z + gamma * tri.c.z;
                     let x_u: usize = unsafe { x.round().to_int_unchecked() };
                     let y_u: usize = unsafe { y.round().to_int_unchecked() };
-                    if depth > depth_buffer[x_u + (dims.width as usize * y_u)] {
-                        depth_buffer[x_u + (dims.width as usize * y_u)] = depth;
-                        Self::put_color(surface, window, p, color);
-                    } else {
+                    if x > 0.0
+                        && y > 0.0
+                        && x_u < dims.width as usize
+                        && y_u < dims.height as usize
+                        && depth > depth_buffer[x_u + (dims.width as usize * y_u)]
+                    {
+                        if x_u < dims.width as usize && y_u < dims.height as usize {
+                            depth_buffer[x_u + (dims.width as usize * y_u)] = depth;
+                            Self::put_color(
+                                surface,
+                                window,
+                                p,
+                                Color {
+                                    r: (depth * 255.0) as u32,
+                                    g: (depth * 255.0) as u32,
+                                    b: (depth * 255.0) as u32,
+                                },
+                            );
+                        }
                     }
                 }
                 y += 1.0;

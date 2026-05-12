@@ -35,9 +35,9 @@ impl Triangle {
         let c_4 = proj_mat * self.c.extend(1.0);
 
         return Triangle {
-            a: ((a_4 / a_4.w).truncate() + Vec3::ONE) / 2.0,
-            b: ((b_4 / b_4.w).truncate() + Vec3::ONE) / 2.0,
-            c: ((c_4 / c_4.w).truncate() + Vec3::ONE) / 2.0,
+            a: (a_4 / a_4.w).truncate(),
+            b: (b_4 / b_4.w).truncate(),
+            c: (c_4 / c_4.w).truncate(),
         };
     }
 }
