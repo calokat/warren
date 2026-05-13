@@ -3,7 +3,7 @@ use std::path::Path;
 use glam::Vec3;
 use gltf::buffer::Data;
 
-use crate::triangle::Triangle;
+use crate::{Color, triangle::Triangle, vertex::Vertex};
 
 #[derive(Debug)]
 pub struct Scene {
@@ -32,11 +32,40 @@ impl Scene {
                     .map(|iter| iter.collect())
                     .unwrap_or_default();
 
+                let normals: Vec<[f32; 3]> = reader
+                    .read_normals()
+                    .map(|iter| iter.collect())
+                    .unwrap_or_default();
+
                 indices.chunks(3).for_each(|chunk| {
+                    let (a_pos, b_pos, c_pos) = (
+                        Vec3::from_array(positions[chunk[0] as usize]),
+                        Vec3::from_array(positions[chunk[1] as usize]),
+                        Vec3::from_array(positions[chunk[2] as usize]),
+                    );
+
+                    let (a_normal, b_normal, c_normal) = (
+                        Vec3::from_array(normals[chunk[0] as usize]),
+                        Vec3::from_array(normals[chunk[1] as usize]),
+                        Vec3::from_array(normals[chunk[2] as usize]),
+                    );
+                    let red = Color { r: 255, g: 0, b: 0 };
                     triangles.push(Triangle {
-                        a: Vec3::from_array(positions[chunk[0] as usize]),
-                        b: Vec3::from_array(positions[chunk[1] as usize]),
-                        c: Vec3::from_array(positions[chunk[2] as usize]),
+                        a: Vertex {
+                            position: a_pos,
+                            normal: a_normal,
+                            color: red,
+                        },
+                        b: Vertex {
+                            position: b_pos,
+                            normal: b_normal,
+                            color: red,
+                        },
+                        c: Vertex {
+                            position: c_pos,
+                            normal: c_normal,
+                            color: red,
+                        },
                     });
                 });
             }

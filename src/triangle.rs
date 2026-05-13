@@ -2,11 +2,13 @@ use std::ops::Mul;
 
 use glam::{Mat4, Vec2, Vec3};
 
+use crate::{Color, vertex::Vertex};
+
 #[derive(Clone, Copy, Debug)]
 pub struct Triangle {
-    pub a: Vec3,
-    pub b: Vec3,
-    pub c: Vec3,
+    pub a: Vertex,
+    pub b: Vertex,
+    pub c: Vertex,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -21,23 +23,28 @@ impl Mul<Mat4> for Triangle {
 
     fn mul(self, rhs: Mat4) -> Self::Output {
         Triangle {
-            a: (rhs * self.a.extend(1.0)).truncate(),
-            b: (rhs * self.b.extend(1.0)).truncate(),
-            c: (rhs * self.c.extend(1.0)).truncate(),
+            a: self.a * rhs,
+            b: self.b * rhs,
+            c: self.c * rhs,
         }
     }
 }
 
 impl Triangle {
-    pub fn project(self, proj_mat: Mat4) -> Triangle {
-        let a_4 = proj_mat * self.a.extend(1.0);
-        let b_4 = proj_mat * self.b.extend(1.0);
-        let c_4 = proj_mat * self.c.extend(1.0);
-
+    pub fn project(&self, proj_mat: Mat4) -> Triangle {
         return Triangle {
-            a: (a_4 / a_4.w).truncate(),
-            b: (b_4 / b_4.w).truncate(),
-            c: (c_4 / c_4.w).truncate(),
+            a: self.a.project(proj_mat),
+            b: self.b.project(proj_mat),
+            c: self.c.project(proj_mat),
+        };
+    }
+
+    pub fn sample(&self, alpha: f32, beta: f32, gamma: f32) -> Vertex {
+        return Vertex {
+            position: self.a.position * alpha + self.b.position * beta + self.c.position * gamma,
+            normal: (self.a.normal * alpha + self.b.normal * beta + self.c.normal * gamma)
+                .normalize(),
+            color: Color { r: 255, g: 0, b: 0 },
         };
     }
 }

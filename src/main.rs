@@ -1,27 +1,37 @@
 pub mod scene;
 pub mod triangle;
+pub mod vertex;
 
 use std::f32::consts::PI;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::rc::Rc;
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec2Swizzles, Vec3, Vec3Swizzles};
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
+use winit::keyboard::{Key, KeyCode, KeyLocation, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{Window, WindowId};
 
 use crate::scene::Scene;
 use crate::triangle::Triangle;
+use crate::vertex::Vertex;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Color {
     r: u32,
     g: u32,
     b: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum RenderMode {
+    Lines,
+    Triangles,
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +62,7 @@ fn main() {
         context,
         state: AppState::Initial,
         scene: Scene::new(Path::new("assets/knight.glb")),
+        render_mode: RenderMode::Triangles,
     };
     event_loop.run_app(&mut app).unwrap();
 }
@@ -61,6 +72,7 @@ struct App {
     context: Context<OwnedDisplayHandle>,
     state: AppState,
     scene: Scene,
+    render_mode: RenderMode,
 }
 
 #[derive(Debug)]
@@ -147,7 +159,7 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 let dims = window.inner_size();
                 let mut depth_buffer: Vec<f32> =
-                    vec![f32::NEG_INFINITY; (dims.width * dims.height) as usize];
+                    vec![f32::INFINITY; (dims.width * dims.height) as usize];
 
                 surface.buffer_mut().unwrap().iter_mut().for_each(|u| {
                     *u = 0;
@@ -160,22 +172,45 @@ impl ApplicationHandler for App {
                 );
                 for tri in self.scene.triangles().iter() {
                     let tri = *tri
+                        * Mat4::from_rotation_y(PI)
                         * Mat4::from_rotation_x(PI / 4.0)
                         * glam::Mat4::from_translation(Vec3::new(0.0, -1.0, -2.0));
                     let tri = tri.project(proj);
-                    Self::triangle(
-                        surface,
-                        window,
-                        tri,
-                        Color { r: 255, g: 0, b: 0 },
-                        &mut depth_buffer,
-                    );
+                    match self.render_mode {
+                        RenderMode::Lines => {
+                            Self::line(surface, window, tri.a, tri.b, &mut depth_buffer);
+                            Self::line(surface, window, tri.b, tri.c, &mut depth_buffer);
+                            Self::line(surface, window, tri.a, tri.c, &mut depth_buffer);
+                        }
+                        RenderMode::Triangles => {
+                            Self::triangle(
+                                surface,
+                                window,
+                                tri,
+                                Color { r: 255, g: 0, b: 0 },
+                                &mut depth_buffer,
+                            );
+                        }
+                    };
                 }
                 // Send the buffer to the compositor.
                 surface.buffer_mut().unwrap().present().unwrap();
             }
             WindowEvent::CloseRequested => {
                 event_loop.exit();
+            }
+            WindowEvent::KeyboardInput {
+                device_id,
+                event,
+                is_synthetic,
+            } => {
+                if event.key_without_modifiers().as_ref() == Key::Character("x") && !event.repeat {
+                    self.render_mode = match self.render_mode {
+                        RenderMode::Lines => RenderMode::Triangles,
+                        RenderMode::Triangles => RenderMode::Lines,
+                    };
+                    window.request_redraw();
+                }
             }
             _ => {}
         }
@@ -195,6 +230,70 @@ fn ndc_to_physical(p: &Vec3, dims: PhysicalSize<u32>) -> Vec2 {
 }
 
 impl App {
+    fn line(
+        surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
+        window: &mut Rc<Window>,
+        begin: Vertex,
+        end: Vertex,
+        depth_buffer: &mut Vec<f32>,
+    ) {
+        let dims = window.inner_size();
+        let (screen_begin, screen_end) = (
+            ndc_to_physical(&begin.position, dims),
+            ndc_to_physical(&end.position, dims),
+        );
+        let steep =
+            (end.position.x - begin.position.x).abs() < (end.position.y - begin.position.y).abs();
+        let (begin, end) = if steep {
+            (
+                Vertex {
+                    position: screen_begin.yx().extend(begin.position.z),
+                    ..begin
+                },
+                Vertex {
+                    position: screen_end.yx().extend(end.position.z),
+                    ..end
+                },
+            )
+        } else {
+            (
+                Vertex {
+                    position: screen_begin.extend(begin.position.z),
+                    ..begin
+                },
+                Vertex {
+                    position: screen_end.extend(end.position.z),
+                    ..end
+                },
+            )
+        };
+        let (begin, end) = if begin.position.x < end.position.x {
+            (begin, end)
+        } else {
+            (end, begin)
+        };
+        let mut drawer = begin;
+        while drawer.position.x < end.position.x {
+            let t = (drawer.position.x - begin.position.x) / (end.position.x - begin.position.x);
+            drawer.position.y = begin.position.y + (t * (end.position.y - begin.position.y));
+            let lerped = begin.lerp(&end, t);
+            let lerped = if steep {
+                Vertex {
+                    position: lerped.position.yxz(),
+                    ..lerped
+                }
+            } else {
+                lerped
+            };
+            let idx = lerped.position.x as usize + dims.width as usize * lerped.position.y as usize;
+            if idx < depth_buffer.len() && lerped.position.z < depth_buffer[idx] {
+                depth_buffer[idx] = lerped.position.z;
+                Self::put_color(surface, window, lerped, begin.color);
+            }
+            drawer.position.x += 1.0;
+        }
+    }
+
     fn triangle(
         surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
         window: &mut Rc<Window>,
@@ -204,43 +303,43 @@ impl App {
     ) {
         let dims = window.inner_size();
         let (a, b, c) = (
-            ndc_to_physical(&tri.a, dims),
-            ndc_to_physical(&tri.b, dims),
-            ndc_to_physical(&tri.c, dims),
+            ndc_to_physical(&tri.a.position, dims),
+            ndc_to_physical(&tri.b.position, dims),
+            ndc_to_physical(&tri.c.position, dims),
         );
 
         let aabb = AABB::from_triangle(a, b, c);
         let total_area = signed_triangle_area(a, b, c);
-        let mut x = aabb.min.x;
-        while x < aabb.max.x {
-            let mut y = aabb.min.y;
-            while y < aabb.max.y {
+        if total_area > 0.0 {
+            return;
+        }
+        let mut x = aabb.min.x.floor();
+        while x <= aabb.max.x {
+            let mut y = aabb.min.y.floor();
+            while y <= aabb.max.y {
                 let p = Vec2 { x, y };
                 let alpha = signed_triangle_area(p, b, c) / total_area;
                 let beta = signed_triangle_area(p, c, a) / total_area;
                 let gamma = signed_triangle_area(p, a, b) / total_area;
-                if alpha > 0.0 && beta > 0.0 && gamma > 0.0 {
-                    let depth = alpha * tri.a.z + beta * tri.b.z + gamma * tri.c.z;
+                if alpha >= 0.0 && beta >= 0.0 && gamma >= 0.0 {
+                    let depth = alpha * tri.a.position.z
+                        + beta * tri.b.position.z
+                        + gamma * tri.c.position.z;
                     let x_u: usize = unsafe { x.round().to_int_unchecked() };
                     let y_u: usize = unsafe { y.round().to_int_unchecked() };
-                    if x > 0.0
-                        && y > 0.0
+                    if x >= 0.0
+                        && y >= 0.0
                         && x_u < dims.width as usize
                         && y_u < dims.height as usize
-                        && depth > depth_buffer[x_u + (dims.width as usize * y_u)]
+                        && depth < depth_buffer[x_u + (dims.width as usize * y_u)]
                     {
                         if x_u < dims.width as usize && y_u < dims.height as usize {
                             depth_buffer[x_u + (dims.width as usize * y_u)] = depth;
-                            Self::put_color(
-                                surface,
-                                window,
-                                p,
-                                Color {
-                                    r: (depth * 255.0) as u32,
-                                    g: (depth * 255.0) as u32,
-                                    b: (depth * 255.0) as u32,
-                                },
-                            );
+                            let sample = Vertex {
+                                position: Vec3::new(x, y, depth),
+                                ..tri.sample(alpha, beta, gamma)
+                            };
+                            Self::put_color(surface, window, sample, color);
                         }
                     }
                 }
@@ -253,16 +352,18 @@ impl App {
     fn put_color(
         surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
         window: &mut Rc<Window>,
-        position: Vec2,
+        sample: Vertex,
         color: Color,
     ) {
         let mut buffer = surface.buffer_mut().unwrap();
-        let pos_x: usize = unsafe { position.x.round().to_int_unchecked() };
-        let pos_y: usize = unsafe { position.y.round().to_int_unchecked() };
+        let pos_x: usize = unsafe { sample.position.x.round().to_int_unchecked() };
+        let pos_y: usize = unsafe { sample.position.y.round().to_int_unchecked() };
         let size = window.inner_size();
         if pos_x >= size.width as usize || pos_y >= size.height as usize {
             return;
         }
-        buffer[pos_x + (size.width as usize * pos_y)] = color.r << 16 | color.g << 8 | color.b;
+        let cosine = sample.normal.dot(Vec3::new(0.0, 0.0, -1.0)).abs();
+        let cosine = 1.0;
+        buffer[pos_x + (size.width as usize * pos_y)] = ((color.r as f32 * cosine) as u32) << 16;
     }
 }
