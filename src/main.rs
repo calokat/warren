@@ -13,7 +13,7 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, OwnedDisplayHandle};
-use winit::keyboard::{Key, KeyCode, KeyLocation, PhysicalKey};
+use winit::keyboard::Key;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{Window, WindowId};
 
@@ -22,7 +22,7 @@ use crate::triangle::Triangle;
 use crate::vertex::Vertex;
 
 #[derive(Clone, Copy, Debug)]
-struct Color {
+pub struct Color {
     r: u32,
     g: u32,
     b: u32,
@@ -200,9 +200,9 @@ impl ApplicationHandler for App {
                 event_loop.exit();
             }
             WindowEvent::KeyboardInput {
-                device_id,
+                device_id: _device_id,
                 event,
-                is_synthetic,
+                is_synthetic: _is_synthetic,
             } => {
                 if event.key_without_modifiers().as_ref() == Key::Character("x") && !event.repeat {
                     self.render_mode = match self.render_mode {
@@ -363,7 +363,8 @@ impl App {
             return;
         }
         let cosine = sample.normal.dot(Vec3::new(0.0, 0.0, -1.0)).abs();
-        let cosine = 1.0;
-        buffer[pos_x + (size.width as usize * pos_y)] = ((color.r as f32 * cosine) as u32) << 16;
+        buffer[pos_x + (size.width as usize * pos_y)] = ((color.r as f32 * cosine) as u32) << 16
+            | ((color.g as f32 * cosine) as u32) << 8
+            | ((color.b as f32 * cosine) as u32);
     }
 }

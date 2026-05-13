@@ -1,6 +1,6 @@
 use std::ops::Mul;
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2};
 
 use crate::{Color, vertex::Vertex};
 
