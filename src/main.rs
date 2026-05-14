@@ -362,9 +362,17 @@ impl App {
         if pos_x >= size.width as usize || pos_y >= size.height as usize {
             return;
         }
-        let cosine = sample.normal.dot(Vec3::new(0.0, 0.0, -1.0)).abs();
-        buffer[pos_x + (size.width as usize * pos_y)] = ((color.r as f32 * cosine) as u32) << 16
-            | ((color.g as f32 * cosine) as u32) << 8
-            | ((color.b as f32 * cosine) as u32);
+        let light_vector = Vec3::new(0.0, 0.0, -1.0);
+        let cosine = sample.normal.dot(light_vector).abs();
+        let specular_reflection = light_vector.reflect(sample.normal).normalize();
+        let specular_highlight = specular_reflection
+            .dot(-sample.position.normalize())
+            .abs()
+            .powf(16.0)
+            * 128.0;
+        buffer[pos_x + (size.width as usize * pos_y)] =
+            (255.0f32.min(color.r as f32 * cosine + specular_highlight) as u32) << 16
+                | (255.0f32.min(color.g as f32 * cosine + specular_highlight) as u32 + 36) << 8
+                | (255.0f32.min(color.b as f32 * cosine + specular_highlight) as u32 + 28);
     }
 }
