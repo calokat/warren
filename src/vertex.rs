@@ -1,6 +1,6 @@
 use std::ops::Mul;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 use crate::Color;
 
@@ -9,6 +9,7 @@ pub struct Vertex {
     pub position: Vec3,
     pub normal: Vec3,
     pub color: Color,
+    pub uv: Vec2,
 }
 
 impl Mul<Mat4> for Vertex {
@@ -38,6 +39,7 @@ impl Vertex {
             position: self.position.lerp(rhs.position, t),
             normal: self.normal.slerp(rhs.normal, t),
             color: self.color,
+            uv: self.uv.lerp(rhs.uv, t),
         }
     }
 }

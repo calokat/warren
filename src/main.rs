@@ -61,7 +61,7 @@ fn main() {
     let mut app = App {
         context,
         state: AppState::Initial,
-        scene: Scene::new(Path::new("assets/knight.glb")),
+        scene: Scene::new(Path::new("assets/wheel.glb")),
         render_mode: RenderMode::Triangles,
     };
     event_loop.run_app(&mut app).unwrap();
@@ -171,10 +171,7 @@ impl ApplicationHandler for App {
                     25.0,
                 );
                 for tri in self.scene.triangles().iter() {
-                    let tri = *tri
-                        * Mat4::from_rotation_y(PI)
-                        * Mat4::from_rotation_x(PI / 4.0)
-                        * glam::Mat4::from_translation(Vec3::new(0.0, -1.0, -2.0));
+                    let tri = *tri * glam::Mat4::from_translation(Vec3::new(0.0, -0.0, -2.0));
                     let tri = tri.project(proj);
                     match self.render_mode {
                         RenderMode::Lines => {
@@ -190,6 +187,7 @@ impl ApplicationHandler for App {
                                 Color { r: 255, g: 0, b: 0 },
                                 &mut depth_buffer,
                             );
+                            // println!("{}", tri.a.uv);
                         }
                     };
                 }
