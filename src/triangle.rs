@@ -45,8 +45,7 @@ impl Triangle {
             normal: (self.a.normal * alpha + self.b.normal * beta + self.c.normal * gamma)
                 .normalize(),
             color: Color { r: 255, g: 0, b: 0 },
-            // uv: self.a.uv * alpha + self.b.uv * beta + self.c.uv * gamma,
-            uv: self.a.uv,
+            uv: self.a.uv * alpha + self.b.uv * beta + self.c.uv * gamma,
         };
     }
 }

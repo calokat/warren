@@ -171,7 +171,9 @@ impl ApplicationHandler for App {
                     25.0,
                 );
                 for tri in self.scene.triangles().iter() {
-                    let tri = *tri * glam::Mat4::from_translation(Vec3::new(0.0, -0.0, -2.0));
+                    let tri = *tri
+                        // * glam::Mat4::from_rotation_x(PI / 2.0)
+                        * glam::Mat4::from_translation(Vec3::new(0.0, -0.0, -4.0));
                     let tri = tri.project(proj);
                     match self.render_mode {
                         RenderMode::Lines => {
@@ -180,13 +182,7 @@ impl ApplicationHandler for App {
                             Self::line(surface, window, tri.a, tri.c, &mut depth_buffer);
                         }
                         RenderMode::Triangles => {
-                            Self::triangle(
-                                surface,
-                                window,
-                                tri,
-                                Color { r: 255, g: 0, b: 0 },
-                                &mut depth_buffer,
-                            );
+                            Self::triangle(surface, window, tri, &self.scene, &mut depth_buffer);
                             // println!("{}", tri.a.uv);
                         }
                     };
@@ -296,7 +292,7 @@ impl App {
         surface: &mut Surface<OwnedDisplayHandle, Rc<Window>>,
         window: &mut Rc<Window>,
         tri: Triangle,
-        color: Color,
+        scene: &Scene,
         depth_buffer: &mut Vec<f32>,
     ) {
         let dims = window.inner_size();
@@ -337,7 +333,8 @@ impl App {
                                 position: Vec3::new(x, y, depth),
                                 ..tri.sample(alpha, beta, gamma)
                             };
-                            Self::put_color(surface, window, sample, color);
+                            let img_color = scene.sample_image(sample.uv, 2);
+                            Self::put_color(surface, window, sample, img_color);
                         }
                     }
                 }
@@ -370,7 +367,7 @@ impl App {
             * 128.0;
         buffer[pos_x + (size.width as usize * pos_y)] =
             (255.0f32.min(color.r as f32 * cosine + specular_highlight) as u32) << 16
-                | (255.0f32.min(color.g as f32 * cosine + specular_highlight) as u32 + 36) << 8
-                | (255.0f32.min(color.b as f32 * cosine + specular_highlight) as u32 + 28);
+                | (255.0f32.min(color.g as f32 * cosine + specular_highlight) as u32) << 8
+                | (255.0f32.min(color.b as f32 * cosine + specular_highlight) as u32);
     }
 }

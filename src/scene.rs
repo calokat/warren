@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use glam::{Vec2, Vec3};
+use gltf::image::Format;
 
 use crate::{Color, triangle::Triangle, vertex::Vertex};
 
@@ -28,6 +29,9 @@ impl Scene {
         let mut triangles: Vec<Triangle> = vec![];
         for mesh in self.gltf.meshes() {
             for prim in mesh.primitives() {
+                if let Some(tex) = prim.material().pbr_metallic_roughness().base_color_texture() {
+                    println!("Base color image index: {}", tex.texture().source().index());
+                }
                 let reader = prim.reader(|buffer| Some(&self.buffers[buffer.index()]));
                 let indices: Vec<u32> = reader
                     .read_indices()
@@ -92,5 +96,38 @@ impl Scene {
             }
         }
         return triangles;
+    }
+
+    pub fn sample_image(&self, coords: Vec2, image_index: usize) -> Color {
+        let img = &self.images[image_index];
+        match img.format {
+            Format::R16G16B16 => {
+                let pixel_x = (coords.x * img.width as f32) as u32;
+                let pixel_y = (coords.y * img.height as f32) as u32;
+                let buf_index = ((pixel_y * img.width + pixel_x) * 6) as usize;
+                let r = u16::from_le_bytes([img.pixels[buf_index], img.pixels[buf_index + 1]]);
+                let g = u16::from_le_bytes([img.pixels[buf_index + 2], img.pixels[buf_index + 3]]);
+                let b = u16::from_le_bytes([img.pixels[buf_index + 4], img.pixels[buf_index + 5]]);
+                return Color {
+                    r: (r >> 8) as u32,
+                    g: (g >> 8) as u32,
+                    b: (b >> 8) as u32,
+                };
+            }
+            Format::R8G8B8 => {
+                let pixel_x = (coords.x.fract() * img.width as f32) as u32;
+                let pixel_y = (coords.y.fract() * img.height as f32) as u32;
+                let buf_index = ((pixel_y * img.width + pixel_x) * 3) as usize;
+                let r = img.pixels[buf_index];
+                let g = img.pixels[buf_index + 1];
+                let b = img.pixels[buf_index + 2];
+                return Color {
+                    r: r as u32,
+                    g: g as u32,
+                    b: b as u32,
+                };
+            }
+            _ => unimplemented!("We need more colors"),
+        };
     }
 }
